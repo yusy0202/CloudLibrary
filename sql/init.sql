@@ -43,7 +43,10 @@ CREATE TABLE record (
     record_remandtime VARCHAR(20)  COMMENT '归还时间'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='借阅记录表';
 
--- 初始管理员账号
+-- 初始账号（管理员 + 普通用户）
 -- 注意：密码为明文存储，仅用于教学演示，生产环境需使用加密（如 BCrypt）存储
 INSERT INTO user (user_name, user_password, user_email, user_role, user_status)
 VALUES ('admin', 'admin', 'admin@cloudlibrary.com', 'admin', '0');
+
+INSERT INTO user (user_name, user_password, user_email, user_role, user_status)
+VALUES ('reader', '123456', 'reader@cloudlibrary.com', 'user', '0');

@@ -30,16 +30,40 @@ cloudlibrary
 │   ├── config/                     # Spring / MyBatis / 数据源配置
 │   └── interceptor/                # 登录拦截与权限校验
 └── src/main/resources
-    ├── com.itheima.mapper/         # MyBatis XML 映射文件
+    ├── com/ysylibrary/mapper/      # MyBatis XML 映射文件
     ├── jdbc.properties.example     # 数据库配置模板
     └── ...
 ```
+
+## 核心实现
+
+**1. 借阅状态机由数据库强制约束**
+
+图书状态：`0 在架 / 1 已借出 / 2 归还中 / 3 已下架`。每次状态流转都把源状态写进 `WHERE`，用受影响行数判断是否流转成功：
+
+```sql
+UPDATE book SET book_status = '1', book_borrower = #{borrower},
+       book_borrowtime = #{borrowTime}, book_returntime = #{returnTime}
+ WHERE book_id = #{id} AND book_status = '0'
+```
+
+影响行数为 0 即表示该书已被他人借走或已下架，直接拒绝，避免并发下同一本书被重复借出；Controller 按返回码区分「已被借出 / 不存在 / 成功」并给出对应提示。
+
+**2. 归还确认的事务一致性**
+
+图书状态回写与借阅记录插入放在同一 Service 方法的 `@Transactional` 内，记录写入未成功即抛出运行时异常触发整体回滚，避免出现「书已回架但没有借阅记录」的脏数据。
+
+**3. 两层权限控制**
+
+Spring MVC 拦截器负责登录校验与静态资源放行；Service 层按角色收口数据范围——管理员可操作全部图书与记录，普通用户只能归还本人借阅的书、只能查询本人借阅记录，越权操作在服务端拦截，而非仅靠前端隐藏按钮。
 
 ## 快速开始
 
 ### 1. 初始化数据库
 
 执行 `sql/init.sql` 脚本，创建 `cloudlibrary` 数据库及 `book`、`user`、`record` 三张表，并写入初始管理员账号。
+
+> ⚠️ 脚本开头是 `DROP TABLE IF EXISTS`，会清空已有数据，请勿在已有业务数据的库上直接执行。
 
 ### 2. 配置数据库连接
 
@@ -57,10 +81,13 @@ cp src/main/resources/jdbc.properties.example src/main/resources/jdbc.properties
 mvn tomcat7:run
 ```
 
-访问 `http://localhost` 即可打开系统。
+访问 `http://localhost` 即可打开系统（`tomcat7` 插件默认 80 端口、`contextPath` 为空）。若在 IDEA 中用 SmartTomcat 启动，则为 `http://localhost:8080/cloudlibrary`。
 
 ### 4. 默认账号
 
-| 角色 | 账号 | 密码 |
-| ---- | ---- | ---- |
-| 管理员 | admin@cloudlibrary.com | admin |
+| 角色 | 账号 | 密码 | 权限 |
+| ---- | ---- | ---- | ---- |
+| 管理员 | admin@cloudlibrary.com | admin | 图书上架/编辑、确认归还、员工管理、查看全部借阅记录 |
+| 普通用户 | reader@cloudlibrary.com | 123456 | 借阅图书、申请归还、查看本人借阅记录 |
+
+> 密码为明文存储，仅用于教学演示，实际项目应使用 BCrypt 等算法加密。
